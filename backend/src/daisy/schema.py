@@ -5,6 +5,8 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DEFAULT_MODEL: Final[str] = "qwen2.5-coder:7b"
+DEFAULT_SESSION_TITLE: Final[str] = "New chat"
+MAX_SESSION_TITLE_CHARS: Final[int] = 200
 
 ChatEventName = Literal["token", "status", "error"]
 
@@ -16,6 +18,7 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1)
     model: str = DEFAULT_MODEL
+    session_id: int | None = Field(default=None, ge=1)
 
     @field_validator("message")
     @classmethod
@@ -35,6 +38,34 @@ class Message(BaseModel):
     content: str
     model: str | None = None
     created_at: str
+    session_id: int | None = None
+
+
+class Session(BaseModel):
+    """A chat session returned by the sessions endpoints."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    title: str
+    created_at: str
+    updated_at: str
+
+
+class SessionCreate(BaseModel):
+    """Body accepted by POST /sessions. The title defaults to a generic label."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default=DEFAULT_SESSION_TITLE, max_length=MAX_SESSION_TITLE_CHARS)
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title must not be blank")
+        return stripped
 
 
 class TokenData(BaseModel):
