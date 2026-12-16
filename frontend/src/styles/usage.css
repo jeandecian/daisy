@@ -1,4 +1,4 @@
-/* Token usage badge, context window meter, and the out-of-context boundary. */
+/* Token usage badge and context window meter. Archived dimming lives in styles_split.css. */
 
 .usage-badge {
   align-self: flex-start;
@@ -41,34 +41,6 @@
 
 .usage-meter[data-level="high"] .usage-meter-fill {
   background: var(--color-text);
-}
-
-/* Messages outside the model's context: dimmed, with a muted border. */
-.chat-message.out-of-context {
-  opacity: 0.6;
-  border: 1px solid var(--color-border);
-}
-
-/* Divider between out-of-context and active messages. */
-.context-boundary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: var(--space-xs) 0;
-  color: var(--color-muted);
-  font-size: 0.75rem;
-}
-
-.context-boundary::before,
-.context-boundary::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--color-border);
-}
-
-.context-boundary span {
-  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
