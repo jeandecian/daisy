@@ -14,13 +14,20 @@ LEGACY_SESSION_TITLE: Final[str] = "Earlier messages"
 TITLE_MAX_CHARS: Final[int] = 60
 _MESSAGE_FIELDS: Final[str] = (
     "id, role, content, model, created_at, session_id, "
-    "prompt_tokens, completion_tokens, eval_duration_ms"
+    "prompt_tokens, completion_tokens, eval_duration_ms, is_pinned, squashed_summary"
 )
 # Nullable token columns added after the original schema, in migration order.
 _USAGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("prompt_tokens", "INTEGER"),
     ("completion_tokens", "INTEGER"),
     ("eval_duration_ms", "REAL"),
+)
+# Pinning and squash columns, added after the usage columns. is_pinned is 0 or 1; NOT NULL with a
+# default of 0 means existing rows are unpinned. squashed_summary holds the LLM synthesis text, and
+# stays NULL until a synthesis is written.
+_PIN_AND_SQUASH_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
+    ("is_pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("squashed_summary", "TEXT"),
 )
 
 _SCHEMA: Final[str] = """
@@ -58,7 +65,7 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Add messages columns once: session_id, then token usage.
+    """Add messages columns once: session_id, then token usage, then pin and squash fields.
 
     Messages that predate session_id move into one legacy session.
     """
@@ -76,6 +83,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
             )
             conn.execute("UPDATE messages SET session_id = ?", (cursor.lastrowid,))
     for name, declaration in _USAGE_COLUMNS:
+        if name not in columns:
+            conn.execute(f"ALTER TABLE messages ADD COLUMN {name} {declaration}")
+    for name, declaration in _PIN_AND_SQUASH_COLUMNS:
         if name not in columns:
             conn.execute(f"ALTER TABLE messages ADD COLUMN {name} {declaration}")
     conn.execute(
@@ -145,6 +155,7 @@ def save_message(
 
     When session_id is given, the session must exist and is updated in the same transaction.
     The token fields are stored as given, so None means the stream reported no counts.
+    New messages are unpinned and have no squashed summary.
     """
     if role not in VALID_ROLES:
         raise ValueError(f"invalid role: {role!r}")
@@ -176,6 +187,46 @@ def save_message(
     if message_id is None:
         raise RuntimeError("SQLite did not return an id for the inserted message")
     return message_id
+
+
+def set_message_pinned(
+    message_id: int, pinned: bool, db_path: Path | None = None
+) -> bool:
+    """Set a message's is_pinned flag. Returns True when the message exists, False otherwise."""
+    path = init_db(db_path)
+    conn = _connect(path)
+    try:
+        with conn:
+            cursor = conn.execute(
+                "UPDATE messages SET is_pinned = ? WHERE id = ?",
+                (1 if pinned else 0, message_id),
+            )
+            updated = cursor.rowcount
+    finally:
+        conn.close()
+    return updated > 0
+
+
+def set_squashed_summary(
+    message_id: int, summary: str | None, db_path: Path | None = None
+) -> bool:
+    """Store (or clear, with None) the squashed summary text on a message.
+
+    Returns True when the message exists, False otherwise. Writing the summary itself is done by
+    the synthesis step, not here; this only persists the result.
+    """
+    path = init_db(db_path)
+    conn = _connect(path)
+    try:
+        with conn:
+            cursor = conn.execute(
+                "UPDATE messages SET squashed_summary = ? WHERE id = ?",
+                (summary, message_id),
+            )
+            updated = cursor.rowcount
+    finally:
+        conn.close()
+    return updated > 0
 
 
 def get_history(
