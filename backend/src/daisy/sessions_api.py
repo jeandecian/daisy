@@ -1,4 +1,4 @@
-"""Session routes: list and create chat sessions, and read one session's messages.
+"""Session routes: list, create, read, and delete chat sessions.
 
 The routes are plain ``def`` so FastAPI runs their SQLite calls in its worker threadpool.
 """
@@ -8,7 +8,13 @@ from typing import Final
 
 from fastapi import APIRouter, HTTPException, Query
 
-from daisy.db import create_session, get_history, get_session, list_sessions
+from daisy.db import (
+    create_session,
+    delete_session,
+    get_history,
+    get_session,
+    list_sessions,
+)
 from daisy.schema import DEFAULT_SESSION_TITLE, Message, Session, SessionCreate
 
 HISTORY_DEFAULT_LIMIT: Final[int] = 50
@@ -37,5 +43,10 @@ def build_sessions_router(db_path: Path) -> APIRouter:
         if get_session(session_id, db_path=db_path) is None:
             raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
         return get_history(limit=limit, db_path=db_path, session_id=session_id)
+
+    @router.delete("/{session_id}", status_code=204)
+    def delete_one_session(session_id: int) -> None:
+        if not delete_session(session_id, db_path=db_path):
+            raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
 
     return router

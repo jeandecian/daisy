@@ -1,7 +1,7 @@
 /**
- * Session sidebar: lists chat sessions, creates new ones, and switches the chat pane between
- * them. Every call goes to the sidecar's /sessions routes with the bearer token. Titles are
- * written with textContent, never innerHTML, because they come from user messages.
+ * Session sidebar: lists chat sessions, creates and deletes them, and switches the chat pane
+ * between them. Every call goes to the sidecar's /sessions routes with the bearer token. Titles
+ * are written with textContent, never innerHTML, because they come from user messages.
  */
 
 export interface SessionSummary {
@@ -47,10 +47,11 @@ const newButton = requireEl<HTMLButtonElement>("#session-new");
 let hooks: SessionHooks | null = null;
 let activeId: number | null = null;
 let sessions: SessionSummary[] = [];
-/** Bumped on every switch or create, so a slow history load cannot overwrite a newer choice. */
+/** Bumped on every switch, create, or delete, so a slow history load cannot overwrite a newer choice. */
 let switchToken = 0;
 
-async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Sends an authenticated request to the sidecar and throws on any non-2xx status. */
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const target = hooks?.getConnection();
   if (!target) {
     throw new Error("Backend is not connected.");
@@ -67,6 +68,11 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new Error(`Request to ${path} failed with HTTP ${response.status}`);
   }
+  return response;
+}
+
+async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init);
   return (await response.json()) as T;
 }
 
@@ -74,6 +80,8 @@ function renderList(): void {
   listEl.replaceChildren();
   for (const session of sessions) {
     const item = document.createElement("li");
+    item.className = "session-row";
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = "session-item";
@@ -85,7 +93,18 @@ function renderList(): void {
     button.addEventListener("click", () => {
       void switchSession(session.id);
     });
-    item.appendChild(button);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "session-delete";
+    remove.textContent = "×";
+    remove.title = "Delete chat";
+    remove.setAttribute("aria-label", `Delete chat: ${session.title}`);
+    remove.addEventListener("click", () => {
+      void removeSession(session.id);
+    });
+
+    item.append(button, remove);
     listEl.appendChild(item);
   }
   emptyEl.hidden = sessions.length > 0;
@@ -147,6 +166,46 @@ async function createAndSwitch(): Promise<void> {
     renderList();
   } catch (error) {
     console.warn("Could not create session", error);
+  }
+}
+
+/** Deletes a session and its messages on the sidecar. Resolves once the sidecar confirms with 204. */
+export async function deleteSession(id: number): Promise<void> {
+  await send(`/sessions/${id}`, { method: "DELETE" });
+}
+
+/**
+ * Deletes a session from the sidecar and the sidebar. If it was the active session, the chat pane
+ * moves to the most recently updated remaining session, or to a new empty one when none remain.
+ * A failed delete re-syncs the list so the sidebar matches the sidecar.
+ */
+async function removeSession(id: number): Promise<void> {
+  if (!hooks || hooks.isBusy()) {
+    return;
+  }
+  try {
+    await deleteSession(id);
+  } catch (error) {
+    console.warn("Could not delete session", error);
+    await refreshSessions();
+    return;
+  }
+  const wasActive = id === activeId;
+  sessions = sessions.filter((s) => s.id !== id);
+  if (wasActive) {
+    switchToken++;
+    activeId = null;
+    hooks.clearChat();
+  }
+  renderList();
+  if (!wasActive) {
+    return;
+  }
+  const next = sessions[0];
+  if (next !== undefined) {
+    await switchSession(next.id);
+  } else {
+    await createAndSwitch();
   }
 }
 

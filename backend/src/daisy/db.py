@@ -234,3 +234,20 @@ def get_session(session_id: int, db_path: Path | None = None) -> dict[str, Any] 
     finally:
         conn.close()
     return None if row is None else dict(row)
+
+
+def delete_session(session_id: int, db_path: Path | None = None) -> bool:
+    """Delete a session and all of its messages in one transaction.
+
+    Returns True when the session was deleted, False when no such session exists.
+    """
+    path = init_db(db_path)
+    conn = _connect(path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            cursor = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            deleted = cursor.rowcount
+    finally:
+        conn.close()
+    return deleted > 0

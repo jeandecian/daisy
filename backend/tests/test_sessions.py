@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 from daisy.client import iter_sse
-from daisy.db import save_message
+from daisy.db import get_history, save_message
 from daisy.main import create_app
 from fastapi.testclient import TestClient
 
@@ -198,3 +198,47 @@ def test_chat_without_session_keeps_unscoped_behavior(client: TestClient) -> Non
     assert response.status_code == 200
     rows = client.get("/chat/history", headers=AUTH).json()
     assert [row["session_id"] for row in rows] == [None, None]
+
+
+def test_delete_session_removes_it_and_its_messages(
+    client: TestClient, db_path: Path
+) -> None:
+    doomed = client.post("/sessions", json={"title": "Doomed"}, headers=AUTH).json()
+    keeper = client.post("/sessions", json={"title": "Keeper"}, headers=AUTH).json()
+    client.post(
+        "/chat/stream",
+        json={"message": "bye", "session_id": doomed["id"]},
+        headers=AUTH,
+    )
+    save_message("user", "stay", db_path=db_path, session_id=keeper["id"])
+
+    response = client.delete(f"/sessions/{doomed['id']}", headers=AUTH)
+    assert response.status_code == 204
+    assert response.content == b""
+
+    remaining = [row["id"] for row in client.get("/sessions", headers=AUTH).json()]
+    assert remaining == [keeper["id"]]
+    assert client.get(f"/sessions/{doomed['id']}/messages", headers=AUTH).status_code == 404
+    assert get_history(db_path=db_path, session_id=doomed["id"]) == []
+    assert [row["content"] for row in get_history(db_path=db_path)] == ["stay"]
+
+
+def test_delete_session_twice_returns_404_the_second_time(client: TestClient) -> None:
+    session = client.post("/sessions", headers=AUTH).json()
+    assert client.delete(f"/sessions/{session['id']}", headers=AUTH).status_code == 204
+    assert client.delete(f"/sessions/{session['id']}", headers=AUTH).status_code == 404
+
+
+def test_delete_unknown_session_returns_404(client: TestClient) -> None:
+    response = client.delete("/sessions/999", headers=AUTH)
+    assert response.status_code == 404
+
+
+def test_delete_session_requires_bearer_token(client: TestClient) -> None:
+    session = client.post("/sessions", headers=AUTH).json()
+    assert client.delete(f"/sessions/{session['id']}").status_code == 401
+    wrong = client.delete(
+        f"/sessions/{session['id']}", headers={"Authorization": "Bearer wrong"}
+    )
+    assert wrong.status_code == 401
+    assert len(client.get("/sessions", headers=AUTH).json()) == 1
