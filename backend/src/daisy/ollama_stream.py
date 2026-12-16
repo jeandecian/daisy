@@ -1,7 +1,7 @@
 """Ollama chat streaming: relays Ollama's JSON lines as SSE events and records token usage.
 
 Moved out of main.py so the transport routes stay separate from the streaming logic.
-Prior session turns are sent to the model, trimmed to fit the context window.
+Prior session turns are sent to the model through a FIFO sliding window sized to num_ctx.
 """
 
 import json
@@ -29,12 +29,12 @@ MAX_ERROR_BODY_CHARS: Final[int] = 500
 NANOSECONDS_PER_MILLISECOND: Final[float] = 1_000_000.0
 PERCENT: Final[float] = 100.0
 USAGE_PERCENT_DECIMALS: Final[int] = 2
-# Rough token estimate for trimming history; Ollama's own tokenizer is not run here.
+# Rough token estimate for the window; Ollama's own tokenizer is not run here.
 CHARS_PER_TOKEN: Final[int] = 4
 MESSAGE_OVERHEAD_TOKENS: Final[int] = 4
 # Share of the window kept free for the reply, so history cannot fill it completely.
 REPLY_RESERVE_DIVISOR: Final[int] = 4
-# Most recent stored rows read per turn; trimming to num_ctx then picks from these.
+# Most recent stored rows read per turn; the window then evicts from these.
 CONTEXT_HISTORY_LIMIT: Final[int] = 200
 
 # Instructs the model to emit file changes as daisy-proposal fences, which the frontend
@@ -69,7 +69,7 @@ def build_usage(
 
     Returns None when Ollama did not report both token counts. The context percentage is
     this turn's total tokens divided by the context window the request asked for.
-    history_messages is how many prior turns were sent with the request.
+    history_messages is how many prior messages were kept in the window for this request.
     """
     prompt_tokens = _count(chunk.get("prompt_eval_count"))
     completion_tokens = _count(chunk.get("eval_count"))
@@ -106,16 +106,27 @@ def prior_messages(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
     ]
 
 
+def window_budget(num_ctx: int, fixed_text: str) -> int:
+    """Tokens available for prior history: the window, less the reply reserve and fixed text.
+
+    fixed_text is the system prompt plus the current user message, which always go in.
+    """
+    return num_ctx - num_ctx // REPLY_RESERVE_DIVISOR - estimate_tokens(fixed_text)
+
+
 def select_history(
     history: list[dict[str, str]], num_ctx: int, fixed_text: str
 ) -> list[dict[str, str]]:
-    """Return the newest prior messages that fit the window alongside fixed_text.
+    """Apply a strict FIFO sliding window: evict the oldest messages until the rest fit.
 
-    Walks back from the newest message and stops at the first one that does not fit, so the
-    kept messages are always one contiguous run ending at the latest turn. That makes the
-    cutoff a single line in the chat. The reply reserve is kept free from the window.
+    Walks from the newest message toward the oldest and keeps each one while its cost still
+    fits the remaining budget. The walk stops at the first message that does not fit, so
+    everything older is evicted and the kept messages are one contiguous run ending at the
+    latest turn. A single oversized message therefore evicts only itself and the older
+    messages, never the newer ones, because it is older than them. If even the newest message
+    does not fit, nothing is kept.
     """
-    budget = num_ctx - num_ctx // REPLY_RESERVE_DIVISOR - estimate_tokens(fixed_text)
+    budget = window_budget(num_ctx, fixed_text)
     selected: list[dict[str, str]] = []
     for message in reversed(history):
         cost = estimate_tokens(message["content"]) + MESSAGE_OVERHEAD_TOKENS
@@ -136,17 +147,15 @@ async def stream_ollama_chat(
 ) -> AsyncIterator[dict[str, str]]:
     """Relay Ollama's streamed chat JSON lines as strict SSE events.
 
-    The payload is the system prompt, then the prior session turns that fit the window, then
-    the current user message. ``history`` must be read before the current message is saved, so
-    the message is not sent twice. On successful completion the assistant text and any token
-    counts are persisted, into ``session_id`` when one was given, and a `usage` event is
-    emitted before the final `done` status when counts were reported.
+    The payload is the system prompt, then the prior messages kept by the FIFO window, then the
+    current user message. ``history`` must be read before the current message is saved, so the
+    message is not sent twice. On successful completion the assistant text and any token counts
+    are persisted, into ``session_id`` when one was given, and a `usage` event is emitted before
+    the final `done` status when counts were reported.
     """
     yield status_event("connecting")
     num_ctx = request.num_ctx if request.num_ctx is not None else DEFAULT_NUM_CTX
-    prior = select_history(
-        history or [], num_ctx, SYSTEM_PROMPT + request.message
-    )
+    prior = select_history(history or [], num_ctx, SYSTEM_PROMPT + request.message)
     payload = {
         "model": request.model,
         "messages": [
