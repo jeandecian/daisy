@@ -5,10 +5,12 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DEFAULT_MODEL: Final[str] = "qwen2.5-coder:7b"
+DEFAULT_NUM_CTX: Final[int] = 4096
+MIN_NUM_CTX: Final[int] = 512
 DEFAULT_SESSION_TITLE: Final[str] = "New chat"
 MAX_SESSION_TITLE_CHARS: Final[int] = 200
 
-ChatEventName = Literal["token", "status", "error"]
+ChatEventName = Literal["token", "status", "error", "usage"]
 
 
 class ChatRequest(BaseModel):
@@ -19,6 +21,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     model: str = DEFAULT_MODEL
     session_id: int | None = Field(default=None, ge=1)
+    num_ctx: int | None = Field(default=None, ge=MIN_NUM_CTX)
 
     @field_validator("message")
     @classmethod
@@ -29,7 +32,10 @@ class ChatRequest(BaseModel):
 
 
 class Message(BaseModel):
-    """A persisted chat message returned by GET /chat/history."""
+    """A persisted chat message returned by GET /chat/history.
+
+    Token fields are set only on assistant messages whose stream reported counts.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -39,6 +45,9 @@ class Message(BaseModel):
     model: str | None = None
     created_at: str
     session_id: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    eval_duration_ms: float | None = None
 
 
 class Session(BaseModel):
@@ -92,6 +101,25 @@ class ErrorData(BaseModel):
     message: str
 
 
+class UsageData(BaseModel):
+    """Payload of a `usage` event: token counts for one completed assistant turn.
+
+    context_usage_percent is this turn's total tokens as a share of context_window_size.
+    history_messages is how many prior session messages were sent with the request. They are
+    the newest ones, so the older messages before them are outside the model's context.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    eval_duration_ms: float | None = Field(default=None, ge=0)
+    context_window_size: int = Field(gt=0)
+    context_usage_percent: float = Field(ge=0)
+    history_messages: int = Field(default=0, ge=0)
+
+
 def _encode(name: ChatEventName, data: BaseModel) -> dict[str, str]:
     return {"event": name, "data": data.model_dump_json()}
 
@@ -109,3 +137,8 @@ def status_event(message: str) -> dict[str, str]:
 def error_event(message: str) -> dict[str, str]:
     """Build an `error` SSE event."""
     return _encode("error", ErrorData(message=message))
+
+
+def usage_event(usage: UsageData) -> dict[str, str]:
+    """Build a `usage` SSE event."""
+    return _encode("usage", usage)

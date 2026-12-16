@@ -12,6 +12,16 @@ VALID_ROLES: Final[frozenset[str]] = frozenset({"user", "assistant", "system"})
 SQLITE_TIMEOUT_SECONDS: Final[float] = 5.0
 LEGACY_SESSION_TITLE: Final[str] = "Earlier messages"
 TITLE_MAX_CHARS: Final[int] = 60
+_MESSAGE_FIELDS: Final[str] = (
+    "id, role, content, model, created_at, session_id, "
+    "prompt_tokens, completion_tokens, eval_duration_ms"
+)
+# Nullable token columns added after the original schema, in migration order.
+_USAGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
+    ("prompt_tokens", "INTEGER"),
+    ("completion_tokens", "INTEGER"),
+    ("eval_duration_ms", "REAL"),
+)
 
 _SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -48,7 +58,10 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Add messages.session_id once. Messages that predate it move into one legacy session."""
+    """Add messages columns once: session_id, then token usage.
+
+    Messages that predate session_id move into one legacy session.
+    """
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
     if "session_id" not in columns:
         conn.execute(
@@ -62,6 +75,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 (LEGACY_SESSION_TITLE, now, now),
             )
             conn.execute("UPDATE messages SET session_id = ?", (cursor.lastrowid,))
+    for name, declaration in _USAGE_COLUMNS:
+        if name not in columns:
+            conn.execute(f"ALTER TABLE messages ADD COLUMN {name} {declaration}")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_messages_session "
         "ON messages (session_id, created_at, id)"
@@ -121,10 +137,14 @@ def save_message(
     model: str | None = None,
     db_path: Path | None = None,
     session_id: int | None = None,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+    eval_duration_ms: float | None = None,
 ) -> int:
     """Insert a message and return its id. Role must be user, assistant, or system.
 
     When session_id is given, the session must exist and is updated in the same transaction.
+    The token fields are stored as given, so None means the stream reported no counts.
     """
     if role not in VALID_ROLES:
         raise ValueError(f"invalid role: {role!r}")
@@ -136,9 +156,19 @@ def save_message(
             if session_id is not None:
                 _touch_session(conn, session_id, role, content, created_at)
             cursor = conn.execute(
-                "INSERT INTO messages (role, content, model, created_at, session_id) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (role, content, model, created_at, session_id),
+                "INSERT INTO messages (role, content, model, created_at, session_id, "
+                "prompt_tokens, completion_tokens, eval_duration_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    role,
+                    content,
+                    model,
+                    created_at,
+                    session_id,
+                    prompt_tokens,
+                    completion_tokens,
+                    eval_duration_ms,
+                ),
             )
             message_id = cursor.lastrowid
     finally:
@@ -166,8 +196,8 @@ def get_history(
     try:
         rows = conn.execute(
             f"""
-            SELECT id, role, content, model, created_at, session_id FROM (
-                SELECT id, role, content, model, created_at, session_id
+            SELECT {_MESSAGE_FIELDS} FROM (
+                SELECT {_MESSAGE_FIELDS}
                 FROM messages
                 {where}
                 ORDER BY created_at DESC, id DESC
