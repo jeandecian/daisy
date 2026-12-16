@@ -1,48 +1,65 @@
 /*
- * Split-pane view. Desktop order is sessions | chat | artifacts. On narrow screens the same panes
- * stack top to bottom: sessions, chat, artifacts. Loaded last so its rules win over decss.css and
- * sidebar.css. The grid has five tracks: sessions, divider, chat, divider, artifacts.
+ * Split-pane view. Desktop layout is strictly [Sessions] [Chat] [Artifacts], left to right.
  *
- * Pane orders are spaced (10, 20, 30) so each divider can sit between its two panes:
- * sessions 10, divider 15, chat 20, divider 25, artifacts 30.
+ * index.html gives #app five children in this order:
+ *   1 aside.pane-sessions, 2 divider, 3 section.pane-chat, 4 divider, 5 section.pane-artifacts.
+ *
+ * Each child is placed on an explicit grid track, so the visual order does not depend on the
+ * DOM order or on auto-placement. The pane order values are 1 (sessions), 2 (chat), 3 (artifacts).
+ * Dividers are placed by column and row only.
+ *
+ * Loaded last so its rules win over decss.css and sidebar.css.
  */
 
 :root {
   --sidebar-width: 16rem;
 }
 
-/* Desktop: sessions | chat | artifacts. */
+/* Desktop: five explicit columns, one row. */
 .app-container {
   grid-template-columns:
     var(--sidebar-width) 1px minmax(0, 1fr) 1px var(--artifact-width);
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* Sessions: column 1 */
 .app-container > .pane-sessions {
+  grid-column: 1;
+  grid-row: 1;
+  order: 1;
   display: flex;
-  order: 10;
   border-left: none;
 }
 
-.app-container > .pane-divider:nth-of-type(1) {
+/* Divider between sessions and chat: column 2 */
+.app-container > .pane-divider:nth-child(2) {
+  grid-column: 2;
+  grid-row: 1;
   display: block;
-  order: 15;
 }
 
+/* Chat: column 3 */
 .app-container > .pane-chat {
-  order: 20;
+  grid-column: 3;
+  grid-row: 1;
+  order: 2;
 }
 
-.app-container > .pane-divider:nth-of-type(2) {
+/* Divider between chat and artifacts: column 4 */
+.app-container > .pane-divider:nth-child(4) {
+  grid-column: 4;
+  grid-row: 1;
   display: block;
-  order: 25;
 }
 
+/* Artifacts (and prompts when shown there): column 5, the far right */
 .app-container > .pane-artifacts {
-  order: 30;
+  grid-column: 5;
+  grid-row: 1;
+  order: 3;
 }
 
-/* Narrow screens: a single column, panes stacked in the same order as desktop. */
+/* Narrow screens: one column, five rows, same order top to bottom. */
 @media (max-width: 720px) {
   .app-container {
     grid-template-columns: minmax(0, 1fr);
@@ -58,16 +75,33 @@
   /* sidebar.css hides the sessions pane here. Show it again so the stack is complete. */
   .app-container > .pane-sessions {
     display: flex;
+    grid-column: 1;
+    grid-row: 1;
   }
 
-  .app-container > .pane-divider {
-    display: block;
+  .app-container > .pane-divider:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
     width: 100%;
     height: 1px;
   }
 
   .app-container > .pane-chat {
+    grid-column: 1;
+    grid-row: 3;
     padding: var(--space-sm);
+  }
+
+  .app-container > .pane-divider:nth-child(4) {
+    grid-column: 1;
+    grid-row: 4;
+    width: 100%;
+    height: 1px;
+  }
+
+  .app-container > .pane-artifacts {
+    grid-column: 1;
+    grid-row: 5;
   }
 }
 
