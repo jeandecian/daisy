@@ -172,13 +172,16 @@ def test_stream_trims_history_to_window_before_sending(tmp_path: Path) -> None:
         headers=AUTH,
     )
 
+    # The fixed text (system prompt plus current message) shrinks the budget, so the expected
+    # kept count is derived from the same budget rather than hardcoded.
+    budget = window_budget(1000, SYSTEM_PROMPT + "now")
+    kept_count = min(10, budget // MESSAGE_COST)
     sent = captured[0]["messages"]
     kept = sent[1:-1]
     assert kept == [
         {"role": "user" if i % 2 == 0 else "assistant", "content": sized(i)["content"]}
-        for i in range(3, 10)
+        for i in range(10 - kept_count, 10)
     ]
     assert sent[-1] == {"role": "user", "content": "now"}
     usage = [json.loads(data) for name, data in iter_sse(response.text.splitlines()) if name == "usage"]
-    assert usage[0]["history_messages"] == 7
-    assert MESSAGE_COST * 7 <= window_budget(1000, SYSTEM_PROMPT + "now")
+    assert usage[0]["history_messages"] == kept_count
