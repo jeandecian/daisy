@@ -6,10 +6,9 @@ from stdout once the socket is bound. Logs are written to stderr.
 
 import argparse
 import hmac
-import json
 import socket
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -23,15 +22,10 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from daisy.backup import DEFAULT_WORKSPACE
-from daisy.db import (
-    DEFAULT_DB_PATH,
-    get_history,
-    get_session,
-    init_db,
-    save_message,
-)
+from daisy.db import DEFAULT_DB_PATH, get_history, get_session, init_db, save_message
 from daisy.extensions import DiscoveryResult, discover_extensions
 from daisy.judge import JudgeProvider, select_judge_provider
+from daisy.ollama_stream import stream_ollama_chat
 from daisy.preflight import CheckResult, PreflightReport
 from daisy.proposals import (
     ApprovalRequiredError,
@@ -39,13 +33,7 @@ from daisy.proposals import (
     ProposalError,
     ProposalManager,
 )
-from daisy.schema import (
-    ChatRequest,
-    Message,
-    error_event,
-    status_event,
-    token_event,
-)
+from daisy.schema import ChatRequest, Message
 from daisy.sessions_api import (
     HISTORY_DEFAULT_LIMIT,
     HISTORY_MAX_LIMIT,
@@ -57,9 +45,6 @@ DEFAULT_HOST: Final[str] = "127.0.0.1"
 DEFAULT_PORT: Final[int] = 0
 OPEN_PATHS: Final[frozenset[str]] = frozenset({"/health"})
 SERVICE_NAME: Final[str] = "daisy-backend"
-OLLAMA_CHAT_URL: Final[str] = "http://127.0.0.1:11434/api/chat"
-OLLAMA_TIMEOUT: Final[httpx.Timeout] = httpx.Timeout(10.0, read=300.0)
-MAX_ERROR_BODY_CHARS: Final[int] = 500
 CORS_ORIGINS: Final[list[str]] = [
     "tauri://localhost",
     "http://tauri.localhost",
@@ -70,23 +55,6 @@ CORS_ORIGIN_REGEX: Final[str] = r"^http://127\.0\.0\.1(:\d+)?$"
 # DELETE is required by DELETE /sessions/{id}; without it the browser preflight is refused.
 CORS_METHODS: Final[list[str]] = ["GET", "POST", "DELETE", "OPTIONS"]
 CORS_HEADERS: Final[list[str]] = ["Authorization", "Content-Type"]
-
-# Instructs the model to emit file changes as daisy-proposal fences, which the frontend
-# stages in the artifacts panel for human approval. Nothing is written by the model itself.
-SYSTEM_PROMPT: Final[str] = """You are Daisy, a local coding assistant.
-
-When your reply creates or modifies a file, including an extension under extensions/, put the complete proposed file content in a fenced block opened exactly like this:
-
-```daisy-proposal path=<workspace-relative path>
-<complete file content>
-```
-
-Rules:
-- Use a workspace-relative path such as extensions/my_tool.py. Never use an absolute path or a ".." segment.
-- Give the full file content, not a diff or a fragment.
-- Before the block, briefly explain what the proposal does and why.
-- Never say the file has been written or applied. The user reviews and approves every proposal in the artifacts panel.
-- Use this fence only for real file changes. For illustrative snippets, use an ordinary code fence."""
 
 
 class ProposeRequest(BaseModel):
@@ -99,81 +67,6 @@ class DecisionRequest(BaseModel):
     """Body of approve and reject: the named human making the decision."""
 
     approver: str = Field(max_length=128)
-
-
-async def stream_ollama_chat(
-    request: ChatRequest,
-    transport: httpx.AsyncBaseTransport | None,
-    db_path: Path | None = None,
-    session_id: int | None = None,
-) -> AsyncIterator[dict[str, str]]:
-    """Relay Ollama's streamed chat JSON lines as strict SSE events.
-
-    The system prompt is sent ahead of the user message so the model knows the proposal
-    fence format. On successful completion the accumulated assistant text is persisted,
-    into ``session_id`` when one was given.
-    """
-    yield status_event("connecting")
-    payload = {
-        "model": request.model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": request.message},
-        ],
-        "stream": True,
-    }
-    parts: list[str] = []
-    try:
-        async with (
-            httpx.AsyncClient(transport=transport, timeout=OLLAMA_TIMEOUT) as client,
-            client.stream("POST", OLLAMA_CHAT_URL, json=payload) as response,
-        ):
-            if response.status_code != 200:
-                body = (await response.aread()).decode(errors="replace")
-                body = body[:MAX_ERROR_BODY_CHARS]
-                yield error_event(
-                    f"Ollama returned HTTP {response.status_code}: {body}"
-                )
-                return
-            yield status_event("streaming")
-            finished = False
-            async for line in response.aiter_lines():
-                if not line.strip():
-                    continue
-                try:
-                    chunk = json.loads(line)
-                except json.JSONDecodeError:
-                    yield error_event("Ollama sent invalid JSON")
-                    return
-                if not isinstance(chunk, dict):
-                    yield error_event("Ollama sent an unexpected payload")
-                    return
-                if "error" in chunk:
-                    yield error_event(f"Ollama error: {chunk['error']}")
-                    return
-                message = chunk.get("message")
-                content = message.get("content") if isinstance(message, dict) else None
-                if isinstance(content, str) and content:
-                    parts.append(content)
-                    yield token_event(content)
-                if chunk.get("done") is True:
-                    finished = True
-                    break
-            if finished:
-                save_message(
-                    "assistant",
-                    "".join(parts),
-                    model=request.model,
-                    db_path=db_path,
-                    session_id=session_id,
-                )
-                yield status_event("done")
-            else:
-                yield error_event("Ollama stream ended before completion")
-    except httpx.ConnectError:
-        yield error_event("Could not connect to Ollama at 127.0.0.1:11434")
-    except httpx.HTTPError as exc:
-        yield error_event(f"Ollama request failed: {type(exc).__name__}")
 
 
 def health_payload(now: datetime | None = None) -> dict[str, str]:

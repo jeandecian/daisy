@@ -14,7 +14,17 @@ from daisy.db import (
 )
 from daisy.schema import DEFAULT_SESSION_TITLE
 
-MESSAGE_COLUMNS = ["id", "role", "content", "model", "created_at", "session_id"]
+MESSAGE_COLUMNS = [
+    "id",
+    "role",
+    "content",
+    "model",
+    "created_at",
+    "session_id",
+    "prompt_tokens",
+    "completion_tokens",
+    "eval_duration_ms",
+]
 
 
 def test_init_db_creates_parent_directory_and_file(tmp_path: Path) -> None:
@@ -61,6 +71,7 @@ def test_save_and_get_history_round_trip(tmp_path: Path) -> None:
     assert history[0]["created_at"].endswith("+00:00")
     assert [row["id"] for row in history] == [first, second, third]
     assert all(row["session_id"] is None for row in history)
+    assert all(row["prompt_tokens"] is None for row in history)
 
 
 def test_get_history_returns_most_recent_limit_in_ascending_order(
