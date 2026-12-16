@@ -1,14 +1,12 @@
 /*
- * Split-pane view. Desktop layout is strictly [Sessions] [Chat] [Artifacts], left to right.
+ * Split-pane view. Desktop layout is strictly [Sessions] [Chat] [Artifacts + Prompts], left to right.
  *
  * index.html gives #app five children in this order:
  *   1 aside.pane-sessions, 2 divider, 3 section.pane-chat, 4 divider, 5 section.pane-artifacts.
+ * The prompt library (nav#prompt-sidebar) is inside section.pane-artifacts, under the artifacts.
  *
  * Each child is placed on an explicit grid track, so the visual order does not depend on the
- * DOM order or on auto-placement. The pane order values are 1 (sessions), 2 (chat), 3 (artifacts).
- * Dividers are placed by column and row only.
- *
- * Loaded last so its rules win over decss.css and sidebar.css.
+ * DOM order or on auto-placement. Loaded last so its rules win over decss.css and sidebar.css.
  */
 
 :root {
@@ -22,7 +20,7 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* Sessions: column 1 */
+/* Sessions: column 1, alone */
 .app-container > .pane-sessions {
   grid-column: 1;
   grid-row: 1;
@@ -52,11 +50,34 @@
   display: block;
 }
 
-/* Artifacts (and prompts when shown there): column 5, the far right */
+/* Right pane: artifacts on top, prompts below. Column 5, the far right. */
 .app-container > .pane-artifacts {
   grid-column: 5;
   grid-row: 1;
   order: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-container > .pane-artifacts .artifact-content {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Prompts sit under the artifacts, inside the right pane. Capped so artifacts keep most of the height. */
+.pane-artifacts .prompt-sidebar {
+  flex: 0 1 auto;
+  max-height: 40%;
+  margin: 0;
+  padding: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+
+/* Collapsed right pane: hide the prompt list along with the artifact body. */
+.app-container[data-collapsed="true"] .prompt-sidebar {
+  display: none;
 }
 
 /* Narrow screens: one column, five rows, same order top to bottom. */
@@ -103,16 +124,6 @@
     grid-column: 1;
     grid-row: 5;
   }
-}
-
-.prompt-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  margin-top: var(--space-sm);
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--color-border);
-  overflow-y: auto;
 }
 
 .prompt-library-heading {
