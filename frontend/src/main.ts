@@ -12,6 +12,7 @@ import {
   currentConnection,
   initChat,
   isBusy,
+  setStatus,
 } from "./chat_controller";
 import { layoutElements } from "./layout";
 import { initSessions } from "./sessions";
@@ -22,6 +23,25 @@ function requireEl<T extends HTMLElement>(selector: string): T {
     throw new Error(`Missing required element: ${selector}`);
   }
   return el;
+}
+
+/**
+ * Reports a startup failure. The header status is set only when the chat controller is ready, and
+ * the placeholder shows the message in every case so a failed start is never silent.
+ */
+function reportStartupError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("Daisy failed to start", error);
+  try {
+    setStatus("error", message);
+  } catch {
+    // The chat controller was not initialised, so there is no status element to update yet.
+  }
+  const placeholder = document.querySelector<HTMLElement>("#chat-placeholder");
+  if (placeholder) {
+    placeholder.hidden = false;
+    placeholder.textContent = `Daisy failed to start: ${message}`;
+  }
 }
 
 async function init(): Promise<void> {
@@ -43,9 +63,11 @@ async function init(): Promise<void> {
   const toggle = requireEl<HTMLButtonElement>("#artifact-toggle");
 
   new PromptLibrary(layout.promptList, layout.chatList);
+
+  // initChat sets the controller's DOM references, so it must run before the controls are bound.
+  const online = await initChat(chatDom);
   bindChatControls(rollbackDismiss, form);
 
-  const online = await initChat(chatDom);
   if (online) {
     void initSessions({
       getConnection: currentConnection,
@@ -66,4 +88,4 @@ async function init(): Promise<void> {
   app.dataset.ready = "true";
 }
 
-void init();
+init().catch(reportStartupError);
