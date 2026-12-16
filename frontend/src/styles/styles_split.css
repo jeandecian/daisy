@@ -163,6 +163,11 @@
   outline-offset: 2px;
 }
 
+/* Out-of-context prompts: same muted treatment as archived chat messages. */
+.prompt-library-item--out-of-context {
+  opacity: 0.6;
+}
+
 .chat-section {
   display: flex;
   flex-direction: column;
