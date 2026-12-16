@@ -1,7 +1,48 @@
 /*
- * Split-pane view: the prompt library sits under the session list in the left sidebar, and the
- * chat window is split into Archived (top) and Active (bottom) sections. Loaded last so its rules win.
+ * Split-pane view. Layout order is chat | artifacts | sessions, with the sessions and prompt
+ * sidebar on the right. Loaded last so its rules win over decss.css. The grid has five tracks to
+ * match the five children of #app in index.html.
  */
+
+:root {
+  --sidebar-width: 16rem;
+}
+
+.app-container {
+  grid-template-columns: minmax(0, 1fr) 1px var(--artifact-width) 1px minmax(0, var(--sidebar-width));
+}
+
+.pane-chat {
+  order: 1;
+}
+
+.app-container > .pane-divider:nth-of-type(1) {
+  order: 2;
+}
+
+.pane-artifacts {
+  order: 3;
+}
+
+.app-container > .pane-divider:nth-of-type(2) {
+  order: 4;
+}
+
+.pane-sessions {
+  order: 5;
+  border-left: none;
+}
+
+@media (max-width: 720px) {
+  .app-container {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 1px minmax(0, 40%) 1px minmax(0, 14rem);
+  }
+
+  .app-container[data-collapsed="true"] {
+    grid-template-rows: minmax(0, 1fr) 1px 3rem 1px minmax(0, 14rem);
+  }
+}
 
 .prompt-sidebar {
   display: flex;
