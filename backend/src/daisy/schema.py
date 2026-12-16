@@ -35,6 +35,8 @@ class Message(BaseModel):
     """A persisted chat message returned by GET /chat/history.
 
     Token fields are set only on assistant messages whose stream reported counts.
+    is_pinned is 0 or 1, matching the database column (SQLite has no boolean type).
+    squashed_summary is the LLM synthesis of a squashed message, or None when there is none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -48,6 +50,8 @@ class Message(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     eval_duration_ms: float | None = None
+    is_pinned: Literal[0, 1] = 0
+    squashed_summary: str | None = None
 
 
 class Session(BaseModel):
