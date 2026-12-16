@@ -23,7 +23,13 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from daisy.backup import DEFAULT_WORKSPACE
-from daisy.db import DEFAULT_DB_PATH, get_history, init_db, save_message
+from daisy.db import (
+    DEFAULT_DB_PATH,
+    get_history,
+    get_session,
+    init_db,
+    save_message,
+)
 from daisy.extensions import DiscoveryResult, discover_extensions
 from daisy.judge import JudgeProvider, select_judge_provider
 from daisy.preflight import CheckResult, PreflightReport
@@ -40,6 +46,12 @@ from daisy.schema import (
     status_event,
     token_event,
 )
+from daisy.sessions_api import (
+    HISTORY_DEFAULT_LIMIT,
+    HISTORY_MAX_LIMIT,
+    UNKNOWN_SESSION_DETAIL,
+    build_sessions_router,
+)
 
 DEFAULT_HOST: Final[str] = "127.0.0.1"
 DEFAULT_PORT: Final[int] = 0
@@ -48,8 +60,6 @@ SERVICE_NAME: Final[str] = "daisy-backend"
 OLLAMA_CHAT_URL: Final[str] = "http://127.0.0.1:11434/api/chat"
 OLLAMA_TIMEOUT: Final[httpx.Timeout] = httpx.Timeout(10.0, read=300.0)
 MAX_ERROR_BODY_CHARS: Final[int] = 500
-HISTORY_DEFAULT_LIMIT: Final[int] = 50
-HISTORY_MAX_LIMIT: Final[int] = 500
 CORS_ORIGINS: Final[list[str]] = [
     "tauri://localhost",
     "http://tauri.localhost",
@@ -94,11 +104,13 @@ async def stream_ollama_chat(
     request: ChatRequest,
     transport: httpx.AsyncBaseTransport | None,
     db_path: Path | None = None,
+    session_id: int | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     """Relay Ollama's streamed chat JSON lines as strict SSE events.
 
     The system prompt is sent ahead of the user message so the model knows the proposal
-    fence format. On successful completion the accumulated assistant text is persisted.
+    fence format. On successful completion the accumulated assistant text is persisted,
+    into ``session_id`` when one was given.
     """
     yield status_event("connecting")
     payload = {
@@ -148,7 +160,11 @@ async def stream_ollama_chat(
                     break
             if finished:
                 save_message(
-                    "assistant", "".join(parts), model=request.model, db_path=db_path
+                    "assistant",
+                    "".join(parts),
+                    model=request.model,
+                    db_path=db_path,
+                    session_id=session_id,
                 )
                 yield status_event("done")
             else:
@@ -281,6 +297,8 @@ def create_app(
         allow_headers=CORS_HEADERS,
     )
 
+    app.include_router(build_sessions_router(resolved_db))
+
     @app.get("/health")
     async def health() -> dict[str, str]:
         return health_payload()
@@ -291,16 +309,31 @@ def create_app(
 
     @app.post("/chat/stream")
     async def chat_stream(request: ChatRequest) -> EventSourceResponse:
-        save_message("user", request.message, model=request.model, db_path=resolved_db)
+        if request.session_id is not None and (
+            get_session(request.session_id, db_path=resolved_db) is None
+        ):
+            raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
+        save_message(
+            "user",
+            request.message,
+            model=request.model,
+            db_path=resolved_db,
+            session_id=request.session_id,
+        )
         return EventSourceResponse(
-            stream_ollama_chat(request, ollama_transport, resolved_db)
+            stream_ollama_chat(
+                request, ollama_transport, resolved_db, request.session_id
+            )
         )
 
     @app.get("/chat/history", response_model=list[Message])
     async def chat_history(
         limit: int = Query(HISTORY_DEFAULT_LIMIT, ge=1, le=HISTORY_MAX_LIMIT),
+        session_id: int | None = Query(default=None, ge=1),
     ) -> list[dict[str, object]]:
-        return get_history(limit=limit, db_path=resolved_db)
+        if session_id is not None and get_session(session_id, db_path=resolved_db) is None:
+            raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
+        return get_history(limit=limit, db_path=resolved_db, session_id=session_id)
 
     @app.post("/proposals/propose")
     def propose(body: ProposeRequest, request: Request) -> dict[str, object]:
