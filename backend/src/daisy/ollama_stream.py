@@ -1,9 +1,11 @@
 """Ollama chat streaming: relays Ollama's JSON lines as SSE events and records token usage.
 
 Moved out of main.py so the transport routes stay separate from the streaming logic.
+Prior session turns are sent to the model, trimmed to fit the context window.
 """
 
 import json
+import math
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Final
@@ -27,6 +29,13 @@ MAX_ERROR_BODY_CHARS: Final[int] = 500
 NANOSECONDS_PER_MILLISECOND: Final[float] = 1_000_000.0
 PERCENT: Final[float] = 100.0
 USAGE_PERCENT_DECIMALS: Final[int] = 2
+# Rough token estimate for trimming history; Ollama's own tokenizer is not run here.
+CHARS_PER_TOKEN: Final[int] = 4
+MESSAGE_OVERHEAD_TOKENS: Final[int] = 4
+# Share of the window kept free for the reply, so history cannot fill it completely.
+REPLY_RESERVE_DIVISOR: Final[int] = 4
+# Most recent stored rows read per turn; trimming to num_ctx then picks from these.
+CONTEXT_HISTORY_LIMIT: Final[int] = 200
 
 # Instructs the model to emit file changes as daisy-proposal fences, which the frontend
 # stages in the artifacts panel for human approval. Nothing is written by the model itself.
@@ -53,11 +62,14 @@ def _count(value: object) -> int | None:
     return value
 
 
-def build_usage(chunk: dict[str, Any], num_ctx: int) -> UsageData | None:
+def build_usage(
+    chunk: dict[str, Any], num_ctx: int, history_messages: int = 0
+) -> UsageData | None:
     """Derive token usage from Ollama's final `done: true` chunk.
 
     Returns None when Ollama did not report both token counts. The context percentage is
     this turn's total tokens divided by the context window the request asked for.
+    history_messages is how many prior turns were sent with the request.
     """
     prompt_tokens = _count(chunk.get("prompt_eval_count"))
     completion_tokens = _count(chunk.get("eval_count"))
@@ -76,7 +88,43 @@ def build_usage(chunk: dict[str, Any], num_ctx: int) -> UsageData | None:
         context_usage_percent=round(
             total_tokens / num_ctx * PERCENT, USAGE_PERCENT_DECIMALS
         ),
+        history_messages=history_messages,
     )
+
+
+def estimate_tokens(text: str) -> int:
+    """Estimate a token count from character length."""
+    return math.ceil(len(text) / CHARS_PER_TOKEN)
+
+
+def prior_messages(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Keep stored user and assistant rows as Ollama chat messages, in chronological order."""
+    return [
+        {"role": str(row["role"]), "content": str(row["content"])}
+        for row in rows
+        if row["role"] in ("user", "assistant")
+    ]
+
+
+def select_history(
+    history: list[dict[str, str]], num_ctx: int, fixed_text: str
+) -> list[dict[str, str]]:
+    """Return the newest prior messages that fit the window alongside fixed_text.
+
+    Walks back from the newest message and stops at the first one that does not fit, so the
+    kept messages are always one contiguous run ending at the latest turn. That makes the
+    cutoff a single line in the chat. The reply reserve is kept free from the window.
+    """
+    budget = num_ctx - num_ctx // REPLY_RESERVE_DIVISOR - estimate_tokens(fixed_text)
+    selected: list[dict[str, str]] = []
+    for message in reversed(history):
+        cost = estimate_tokens(message["content"]) + MESSAGE_OVERHEAD_TOKENS
+        if cost > budget:
+            break
+        budget -= cost
+        selected.append(message)
+    selected.reverse()
+    return selected
 
 
 async def stream_ollama_chat(
@@ -84,21 +132,26 @@ async def stream_ollama_chat(
     transport: httpx.AsyncBaseTransport | None,
     db_path: Path | None = None,
     session_id: int | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     """Relay Ollama's streamed chat JSON lines as strict SSE events.
 
-    The system prompt is sent ahead of the user message so the model knows the proposal
-    fence format. The context window is sent as num_ctx so the reported usage refers to the
-    window actually used. On successful completion the assistant text and any token counts
-    are persisted, into ``session_id`` when one was given, and a `usage` event is emitted
-    before the final `done` status when counts were reported.
+    The payload is the system prompt, then the prior session turns that fit the window, then
+    the current user message. ``history`` must be read before the current message is saved, so
+    the message is not sent twice. On successful completion the assistant text and any token
+    counts are persisted, into ``session_id`` when one was given, and a `usage` event is
+    emitted before the final `done` status when counts were reported.
     """
     yield status_event("connecting")
     num_ctx = request.num_ctx if request.num_ctx is not None else DEFAULT_NUM_CTX
+    prior = select_history(
+        history or [], num_ctx, SYSTEM_PROMPT + request.message
+    )
     payload = {
         "model": request.model,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
+            *prior,
             {"role": "user", "content": request.message},
         ],
         "stream": True,
@@ -141,7 +194,7 @@ async def stream_ollama_chat(
                     yield token_event(content)
                 if chunk.get("done") is True:
                     finished = True
-                    usage = build_usage(chunk, num_ctx)
+                    usage = build_usage(chunk, num_ctx, len(prior))
                     break
             if finished:
                 save_message(
