@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 TOKEN = "test-secret"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+UI_ORIGIN = "http://127.0.0.1:5173"
 REPLY_LINES = [
     '{"message": {"content": "Hi"}, "done": false}',
     '{"done": true}',
@@ -242,3 +243,18 @@ def test_delete_session_requires_bearer_token(client: TestClient) -> None:
     )
     assert wrong.status_code == 401
     assert len(client.get("/sessions", headers=AUTH).json()) == 1
+
+
+def test_delete_preflight_allows_browser_delete_with_auth(client: TestClient) -> None:
+    # Regression: CORS_METHODS lacked DELETE, so the browser refused the delete before it was sent.
+    response = client.options(
+        "/sessions/1",
+        headers={
+            "Origin": UI_ORIGIN,
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert response.status_code == 200
+    assert "DELETE" in response.headers["access-control-allow-methods"]
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()

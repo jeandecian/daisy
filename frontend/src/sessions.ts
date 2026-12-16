@@ -100,7 +100,10 @@ function renderList(): void {
     remove.textContent = "×";
     remove.title = "Delete chat";
     remove.setAttribute("aria-label", `Delete chat: ${session.title}`);
-    remove.addEventListener("click", () => {
+    remove.addEventListener("click", (event: MouseEvent) => {
+      // Keep the click from reaching any ancestor handler or form default action.
+      event.preventDefault();
+      event.stopPropagation();
       void removeSession(session.id);
     });
 
@@ -169,7 +172,11 @@ async function createAndSwitch(): Promise<void> {
   }
 }
 
-/** Deletes a session and its messages on the sidecar. Resolves once the sidecar confirms with 204. */
+/**
+ * Deletes a session and its messages on the sidecar. The sidecar answers 204 with no body, so the
+ * response is not parsed. Any network failure (including a refused CORS preflight) or non-2xx
+ * status rejects, and the caller is responsible for reporting it.
+ */
 export async function deleteSession(id: number): Promise<void> {
   await send(`/sessions/${id}`, { method: "DELETE" });
 }
@@ -177,7 +184,7 @@ export async function deleteSession(id: number): Promise<void> {
 /**
  * Deletes a session from the sidecar and the sidebar. If it was the active session, the chat pane
  * moves to the most recently updated remaining session, or to a new empty one when none remain.
- * A failed delete re-syncs the list so the sidebar matches the sidecar.
+ * A failed delete is logged with console.error and the list is re-synced from the sidecar.
  */
 async function removeSession(id: number): Promise<void> {
   if (!hooks || hooks.isBusy()) {
@@ -186,7 +193,7 @@ async function removeSession(id: number): Promise<void> {
   try {
     await deleteSession(id);
   } catch (error) {
-    console.warn("Could not delete session", error);
+    console.error(`Could not delete session ${id}`, error);
     await refreshSessions();
     return;
   }

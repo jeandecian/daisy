@@ -67,7 +67,8 @@ CORS_ORIGINS: Final[list[str]] = [
 ]
 # Any loopback origin on any port (the sidecar port is ephemeral).
 CORS_ORIGIN_REGEX: Final[str] = r"^http://127\.0\.0\.1(:\d+)?$"
-CORS_METHODS: Final[list[str]] = ["GET", "POST", "OPTIONS"]
+# DELETE is required by DELETE /sessions/{id}; without it the browser preflight is refused.
+CORS_METHODS: Final[list[str]] = ["GET", "POST", "DELETE", "OPTIONS"]
 CORS_HEADERS: Final[list[str]] = ["Authorization", "Content-Type"]
 
 # Instructs the model to emit file changes as daisy-proposal fences, which the frontend
