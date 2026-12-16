@@ -6,9 +6,21 @@
     <title>Daisy</title>
     <link rel="stylesheet" href="/src/styles/decss.css" />
     <link rel="stylesheet" href="/src/styles/artifacts.css" />
+    <link rel="stylesheet" href="/src/styles/sidebar.css" />
   </head>
   <body>
     <main id="app" class="app-container" data-collapsed="false">
+      <aside class="pane pane-sessions" id="session-sidebar" aria-label="Sessions">
+        <header class="session-header">
+          <h2 class="session-heading">Sessions</h2>
+          <button type="button" class="session-new" id="session-new">New chat</button>
+        </header>
+        <ul class="session-list" id="session-list" aria-label="Chat sessions"></ul>
+        <p class="session-empty" id="session-empty">No sessions yet. Send a message to start one.</p>
+      </aside>
+
+      <div class="pane-divider" aria-hidden="true"></div>
+
       <section class="pane pane-chat" aria-label="Chat">
         <header class="chat-header">
           <h1 class="title">Daisy</h1>

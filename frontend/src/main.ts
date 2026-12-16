@@ -1,9 +1,10 @@
 /**
  * Daisy frontend entry point (Vanilla TypeScript).
- * Split-view scaffold: chat pane (left) and artifacts pane (right).
+ * Split-view scaffold: session sidebar (left), chat pane (center), artifacts pane (right).
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { activeSessionId, ensureActiveSession, initSessions, refreshSessions } from "./sessions";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -159,6 +160,16 @@ function createBubble(msg: ChatMessage): HTMLElement {
   list.appendChild(item);
   scrollToBottom();
   return item;
+}
+
+/** Removes every message bubble from the chat pane and shows the placeholder again. */
+function clearChat(): void {
+  for (const child of Array.from(list.children)) {
+    if (child !== placeholder) {
+      child.remove();
+    }
+  }
+  placeholder.hidden = false;
 }
 
 function scrollToBottom(): void {
@@ -334,7 +345,7 @@ async function streamReply(text: string, bubble: HTMLElement): Promise<void> {
       "Content-Type": "application/json",
       Authorization: `Bearer ${active.token}`,
     },
-    body: JSON.stringify({ message: text, model: CHAT_MODEL }),
+    body: JSON.stringify({ message: text, model: CHAT_MODEL, session_id: activeSessionId() }),
   });
   if (!response.ok || !response.body) {
     throw new Error(`Chat request failed with HTTP ${response.status}`);
@@ -427,6 +438,7 @@ async function submitMessage(): Promise<void> {
 
   setStreaming(true);
   try {
+    await ensureActiveSession();
     await streamReply(text, bubble);
     if (!bubble.classList.contains("chat-message--error")) {
       await stageProposalsFromReply(bubble.textContent ?? "", stagedKeys);
@@ -438,6 +450,7 @@ async function submitMessage(): Promise<void> {
     bubble.classList.remove("chat-message--pending");
     setStreaming(false);
     scrollToBottom();
+    void refreshSessions();
   }
 }
 
@@ -554,6 +567,14 @@ async function init(): Promise<void> {
   } else {
     setStatus("connected");
     await verifyAndRecover();
+    void initSessions({
+      getConnection: () => connection,
+      isBusy: () => streaming || reloading || recovering,
+      clearChat,
+      appendMessage: (msg) => {
+        createBubble(msg);
+      },
+    });
   }
   refreshControls();
   app.dataset.ready = "true";
