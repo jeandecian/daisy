@@ -1,46 +1,73 @@
 /*
- * Split-pane view. Layout order is chat | artifacts | sessions, with the sessions and prompt
- * sidebar on the right. Loaded last so its rules win over decss.css. The grid has five tracks to
- * match the five children of #app in index.html.
+ * Split-pane view. Desktop order is sessions | chat | artifacts. On narrow screens the same panes
+ * stack top to bottom: sessions, chat, artifacts. Loaded last so its rules win over decss.css and
+ * sidebar.css. The grid has five tracks: sessions, divider, chat, divider, artifacts.
+ *
+ * Pane orders are spaced (10, 20, 30) so each divider can sit between its two panes:
+ * sessions 10, divider 15, chat 20, divider 25, artifacts 30.
  */
 
 :root {
   --sidebar-width: 16rem;
 }
 
+/* Desktop: sessions | chat | artifacts. */
 .app-container {
-  grid-template-columns: minmax(0, 1fr) 1px var(--artifact-width) 1px minmax(0, var(--sidebar-width));
+  grid-template-columns:
+    var(--sidebar-width) 1px minmax(0, 1fr) 1px var(--artifact-width);
+  grid-template-rows: minmax(0, 1fr);
 }
 
-.pane-chat {
-  order: 1;
-}
-
-.app-container > .pane-divider:nth-of-type(1) {
-  order: 2;
-}
-
-.pane-artifacts {
-  order: 3;
-}
-
-.app-container > .pane-divider:nth-of-type(2) {
-  order: 4;
-}
-
-.pane-sessions {
-  order: 5;
+.app-container > .pane-sessions {
+  display: flex;
+  order: 10;
   border-left: none;
 }
 
+.app-container > .pane-divider:nth-of-type(1) {
+  display: block;
+  order: 15;
+}
+
+.app-container > .pane-chat {
+  order: 20;
+}
+
+.app-container > .pane-divider:nth-of-type(2) {
+  display: block;
+  order: 25;
+}
+
+.app-container > .pane-artifacts {
+  order: 30;
+}
+
+/* Narrow screens: a single column, panes stacked in the same order as desktop. */
 @media (max-width: 720px) {
   .app-container {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 1px minmax(0, 40%) 1px minmax(0, 14rem);
+    grid-template-rows:
+      minmax(0, 14rem) 1px minmax(0, 1fr) 1px minmax(0, 40%);
   }
 
   .app-container[data-collapsed="true"] {
-    grid-template-rows: minmax(0, 1fr) 1px 3rem 1px minmax(0, 14rem);
+    grid-template-rows:
+      minmax(0, 14rem) 1px minmax(0, 1fr) 1px 3rem;
+  }
+
+  /* sidebar.css hides the sessions pane here. Show it again so the stack is complete. */
+  .app-container > .pane-sessions {
+    display: flex;
+  }
+
+  .app-container > .pane-divider {
+    display: block;
+    width: 100%;
+    height: 1px;
+  }
+
+  .app-container > .pane-chat {
+    padding: var(--space-sm);
   }
 }
 
