@@ -1,0 +1,80 @@
+/*
+ * Split-pane view: the prompt library sits under the session list in the left sidebar, and the
+ * chat window is split into Archived (top) and Active (bottom) sections. Loaded last so its rules win.
+ */
+
+.prompt-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+
+.prompt-library-heading {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.prompt-library {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.prompt-library-item {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-squircle);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.prompt-library-item:hover {
+  background: var(--color-surface);
+}
+
+.prompt-library-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.chat-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.chat-section[hidden] {
+  display: none;
+}
+
+.chat-section-header {
+  margin: var(--space-xs) 0 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* Archived messages are outside the model's context window. */
+.chat-section--archived {
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.chat-section--archived .chat-message {
+  opacity: 0.6;
+}
