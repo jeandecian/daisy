@@ -1,11 +1,15 @@
 /**
  * Prompt library: lists the user prompts in the chat and renders a clickable title for each.
- * Selecting a title scrolls the chat to that message. The list is rebuilt when the chat's message
- * list changes (direct children only, so streamed tokens do not trigger a rebuild).
+ * Selecting a title scrolls the chat to that message. Prompts whose message is out of context
+ * (archived in the chat) get the same stale styling as the chat. The list is rebuilt when the
+ * chat's message list changes (direct children only, so streamed tokens do not trigger a rebuild).
  */
+
+import { isOutOfContext } from "../context_state";
 
 const TITLE_CHARS = 60;
 const ITEM_CLASS = "prompt-library-item";
+const OUT_OF_CONTEXT_CLASS = "prompt-library-item--out-of-context";
 
 let nextMessageId = 1;
 
@@ -52,7 +56,10 @@ export class PromptLibrary {
     this.render();
   }
 
-  /** Rebuilds the prompt buttons from the user messages currently in the chat. */
+  /**
+   * Rebuilds the prompt buttons from the user messages currently in the chat. A prompt whose
+   * message is archived gets the out-of-context class, which the stylesheet greys out.
+   */
   render(): void {
     const items = Array.from(this.chatList.querySelectorAll<HTMLElement>('.chat-message[data-role="user"]'));
     this.root.replaceChildren();
@@ -61,6 +68,10 @@ export class PromptLibrary {
       const button = document.createElement("button");
       button.type = "button";
       button.className = ITEM_CLASS;
+      if (isOutOfContext(item)) {
+        button.classList.add(OUT_OF_CONTEXT_CLASS);
+        button.title = "Outside the model's context window";
+      }
       button.textContent = promptTitle(item.textContent ?? "");
       button.addEventListener("click", () => {
         scrollToMessage(this.chatList, id);
