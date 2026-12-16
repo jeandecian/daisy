@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/src/styles/artifacts.css" />
     <link rel="stylesheet" href="/src/styles/sidebar.css" />
     <link rel="stylesheet" href="/src/styles/usage.css" />
+    <link rel="stylesheet" href="/src/styles/styles_split.css" />
   </head>
   <body>
     <main id="app" class="app-container" data-collapsed="false">
@@ -18,6 +19,10 @@
         </header>
         <ul class="session-list" id="session-list" aria-label="Chat sessions"></ul>
         <p class="session-empty" id="session-empty">No sessions yet. Send a message to start one.</p>
+        <nav class="prompt-sidebar" id="prompt-sidebar" aria-label="Prompt library">
+          <h3 class="prompt-library-heading">Prompts</h3>
+          <div class="prompt-library" id="prompt-library"></div>
+        </nav>
       </aside>
 
       <div class="pane-divider" aria-hidden="true"></div>
