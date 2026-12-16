@@ -25,7 +25,11 @@ from daisy.backup import DEFAULT_WORKSPACE
 from daisy.db import DEFAULT_DB_PATH, get_history, get_session, init_db, save_message
 from daisy.extensions import DiscoveryResult, discover_extensions
 from daisy.judge import JudgeProvider, select_judge_provider
-from daisy.ollama_stream import stream_ollama_chat
+from daisy.ollama_stream import (
+    CONTEXT_HISTORY_LIMIT,
+    prior_messages,
+    stream_ollama_chat,
+)
 from daisy.preflight import CheckResult, PreflightReport
 from daisy.proposals import (
     ApprovalRequiredError,
@@ -203,10 +207,18 @@ def create_app(
 
     @app.post("/chat/stream")
     async def chat_stream(request: ChatRequest) -> EventSourceResponse:
-        if request.session_id is not None and (
-            get_session(request.session_id, db_path=resolved_db) is None
-        ):
-            raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
+        history: list[dict[str, str]] = []
+        if request.session_id is not None:
+            if get_session(request.session_id, db_path=resolved_db) is None:
+                raise HTTPException(status_code=404, detail=UNKNOWN_SESSION_DETAIL)
+            # Read before saving this turn, so the new message is not sent twice.
+            history = prior_messages(
+                get_history(
+                    limit=CONTEXT_HISTORY_LIMIT,
+                    db_path=resolved_db,
+                    session_id=request.session_id,
+                )
+            )
         save_message(
             "user",
             request.message,
@@ -216,7 +228,11 @@ def create_app(
         )
         return EventSourceResponse(
             stream_ollama_chat(
-                request, ollama_transport, resolved_db, request.session_id
+                request,
+                ollama_transport,
+                resolved_db,
+                request.session_id,
+                history,
             )
         )
 
