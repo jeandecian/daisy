@@ -1,0 +1,50 @@
+/* Token usage badge and context window meter, shown after each assistant reply. */
+
+.usage-badge {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 85%;
+  padding: 0 var(--space-xs);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-metrics,
+.usage-context {
+  white-space: nowrap;
+}
+
+.usage-meter {
+  width: 4.5rem;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.usage-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width 0.3s ease;
+}
+
+.usage-meter[data-level="medium"] .usage-meter-fill {
+  background: color-mix(in srgb, var(--color-accent) 60%, var(--color-text));
+}
+
+.usage-meter[data-level="high"] .usage-meter-fill {
+  background: var(--color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-meter-fill {
+    transition: none;
+  }
+}

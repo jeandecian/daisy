@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { activeSessionId, ensureActiveSession, initSessions, refreshSessions } from "./sessions";
+import { attachUsage } from "./usage";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -365,6 +366,8 @@ async function streamReply(text: string, bubble: HTMLElement): Promise<void> {
       if (readField(data, "message") === "done") {
         finished = true;
       }
+    } else if (event === "usage") {
+      attachUsage(bubble, data);
     } else if (event === "done") {
       finished = true;
     } else if (event === "error") {
