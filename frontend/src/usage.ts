@@ -1,7 +1,6 @@
 /**
- * Token usage for one assistant turn. Parses the `usage` SSE event, renders a compact metrics line
- * plus a context window meter after the reply, and draws a boundary above the messages the model
- * can no longer see.
+ * Token usage for one assistant turn. Parses the `usage` SSE event and renders a metrics line and
+ * a context meter after the reply. The Archived/Active split is drawn by ChatWindow, not here.
  */
 
 /** Wire shape of the `usage` event payload, as sent by the backend (snake_case). */
@@ -18,10 +17,6 @@ export interface UsageData {
 export type ContextLevel = "low" | "medium" | "high";
 
 const USAGE_BADGE_CLASS = "usage-badge";
-const MESSAGE_CLASS = "chat-message";
-const BOUNDARY_CLASS = "context-boundary";
-const OUT_OF_CONTEXT_CLASS = "out-of-context";
-const BOUNDARY_LABEL = "Active context boundary";
 const MEDIUM_PERCENT = 75;
 const HIGH_PERCENT = 90;
 const MS_PER_SECOND = 1000;
@@ -64,7 +59,7 @@ export function parseUsageData(data: string): UsageData | null {
   };
 }
 
-/** Generation speed from completion tokens and the eval duration, or null when not measurable. */
+/** Generation speed from completion tokens and eval duration, or null when it cannot be measured. */
 export function tokensPerSecond(usage: UsageData): number | null {
   const ms = usage.eval_duration_ms;
   if (ms === null || ms <= 0 || usage.completion_tokens === 0) {
@@ -73,7 +68,7 @@ export function tokensPerSecond(usage: UsageData): number | null {
   return usage.completion_tokens / (ms / MS_PER_SECOND);
 }
 
-/** Maps a context percentage to the meter level that drives its colour. */
+/** Maps a context percentage to the meter level that sets its colour. */
 export function contextLevel(percent: number): ContextLevel {
   if (percent >= HIGH_PERCENT) {
     return "high";
@@ -132,65 +127,20 @@ export function renderUsageBadge(usage: UsageData): HTMLElement {
   return badge;
 }
 
-/** Removes any boundary divider and out-of-context dimming previously drawn in `list`. */
-function clearContextBoundary(list: HTMLElement): void {
-  for (const divider of Array.from(list.querySelectorAll(`.${BOUNDARY_CLASS}`))) {
-    divider.remove();
-  }
-  for (const item of Array.from(list.querySelectorAll(`.${OUT_OF_CONTEXT_CLASS}`))) {
-    item.classList.remove(OUT_OF_CONTEXT_CLASS);
-  }
-}
-
 /**
- * Marks the messages the model cannot see and draws a divider above the first message it can.
- * The reply in `bubble` was generated from the current user message plus `historyMessages` prior
- * messages, so those are the messages in context. Everything older is dimmed and separated.
+ * Handles a `usage` SSE event for the reply in `bubble`. Renders the badge after the bubble,
+ * replacing any badge already shown. Returns the parsed usage so the caller can update the split
+ * from `history_messages`, or null when the payload is invalid.
  */
-export function applyContextBoundary(bubble: HTMLElement, historyMessages: number): void {
-  const list = bubble.parentElement;
-  if (!list) {
-    return;
-  }
-  clearContextBoundary(list);
-  const items = Array.from(list.querySelectorAll<HTMLElement>(`.${MESSAGE_CLASS}`));
-  const replyIndex = items.indexOf(bubble);
-  // The current user message sits directly above the reply.
-  const userIndex = replyIndex - 1;
-  const firstInContext = userIndex - historyMessages;
-  if (userIndex < 0 || firstInContext <= 0) {
-    return;
-  }
-  const anchor = items[firstInContext];
-  if (!anchor) {
-    return;
-  }
-  for (const item of items.slice(0, firstInContext)) {
-    item.classList.add(OUT_OF_CONTEXT_CLASS);
-  }
-  const divider = document.createElement("div");
-  divider.className = BOUNDARY_CLASS;
-  divider.setAttribute("role", "separator");
-  const label = document.createElement("span");
-  label.textContent = BOUNDARY_LABEL;
-  divider.appendChild(label);
-  anchor.before(divider);
-}
-
-/**
- * Handles a `usage` SSE event for the reply in `bubble`: renders the badge after the bubble,
- * replacing any badge already shown for it, then redraws the context boundary. Invalid payloads
- * are ignored.
- */
-export function attachUsage(bubble: HTMLElement, data: string): void {
+export function attachUsage(bubble: HTMLElement, data: string): UsageData | null {
   const usage = parseUsageData(data);
   if (usage === null) {
-    return;
+    return null;
   }
   const existing = bubble.nextElementSibling;
   if (existing instanceof HTMLElement && existing.classList.contains(USAGE_BADGE_CLASS)) {
     existing.remove();
   }
   bubble.after(renderUsageBadge(usage));
-  applyContextBoundary(bubble, usage.history_messages);
+  return usage;
 }

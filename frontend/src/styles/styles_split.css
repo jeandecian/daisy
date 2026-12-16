@@ -1,0 +1,198 @@
+/*
+ * Split-pane view. Desktop layout is strictly [Sessions] [Chat] [Artifacts + Prompts], left to right.
+ *
+ * index.html gives #app five children in this order:
+ *   1 aside.pane-sessions, 2 divider, 3 section.pane-chat, 4 divider, 5 section.pane-artifacts.
+ * The prompt library (nav#prompt-sidebar) is inside section.pane-artifacts, under the artifacts.
+ *
+ * Each child is placed on an explicit grid track, so the visual order does not depend on the
+ * DOM order or on auto-placement. Loaded last so its rules win over decss.css and sidebar.css.
+ */
+
+:root {
+  --sidebar-width: 16rem;
+}
+
+/* Desktop: five explicit columns, one row. */
+.app-container {
+  grid-template-columns:
+    var(--sidebar-width) 1px minmax(0, 1fr) 1px var(--artifact-width);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Sessions: column 1, alone */
+.app-container > .pane-sessions {
+  grid-column: 1;
+  grid-row: 1;
+  order: 1;
+  display: flex;
+  border-left: none;
+}
+
+/* Divider between sessions and chat: column 2 */
+.app-container > .pane-divider:nth-child(2) {
+  grid-column: 2;
+  grid-row: 1;
+  display: block;
+}
+
+/* Chat: column 3 */
+.app-container > .pane-chat {
+  grid-column: 3;
+  grid-row: 1;
+  order: 2;
+}
+
+/* Divider between chat and artifacts: column 4 */
+.app-container > .pane-divider:nth-child(4) {
+  grid-column: 4;
+  grid-row: 1;
+  display: block;
+}
+
+/* Right pane: artifacts on top, prompts below. Column 5, the far right. */
+.app-container > .pane-artifacts {
+  grid-column: 5;
+  grid-row: 1;
+  order: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-container > .pane-artifacts .artifact-content {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Prompts sit under the artifacts, inside the right pane. Capped so artifacts keep most of the height. */
+.pane-artifacts .prompt-sidebar {
+  flex: 0 1 auto;
+  max-height: 40%;
+  margin: 0;
+  padding: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+
+/* Collapsed right pane: hide the prompt list along with the artifact body. */
+.app-container[data-collapsed="true"] .prompt-sidebar {
+  display: none;
+}
+
+/* Narrow screens: one column, five rows, same order top to bottom. */
+@media (max-width: 720px) {
+  .app-container {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      minmax(0, 14rem) 1px minmax(0, 1fr) 1px minmax(0, 40%);
+  }
+
+  .app-container[data-collapsed="true"] {
+    grid-template-rows:
+      minmax(0, 14rem) 1px minmax(0, 1fr) 1px 3rem;
+  }
+
+  /* sidebar.css hides the sessions pane here. Show it again so the stack is complete. */
+  .app-container > .pane-sessions {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .app-container > .pane-divider:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    height: 1px;
+  }
+
+  .app-container > .pane-chat {
+    grid-column: 1;
+    grid-row: 3;
+    padding: var(--space-sm);
+  }
+
+  .app-container > .pane-divider:nth-child(4) {
+    grid-column: 1;
+    grid-row: 4;
+    width: 100%;
+    height: 1px;
+  }
+
+  .app-container > .pane-artifacts {
+    grid-column: 1;
+    grid-row: 5;
+  }
+}
+
+.prompt-library-heading {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.prompt-library {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.prompt-library-item {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-squircle);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.prompt-library-item:hover {
+  background: var(--color-surface);
+}
+
+.prompt-library-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Out-of-context prompts: same muted treatment as archived chat messages. */
+.prompt-library-item--out-of-context {
+  opacity: 0.6;
+}
+
+.chat-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.chat-section[hidden] {
+  display: none;
+}
+
+.chat-section-header {
+  margin: var(--space-xs) 0 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* Archived messages are outside the model's context window. */
+.chat-section--archived {
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.chat-section--archived .chat-message {
+  opacity: 0.6;
+}

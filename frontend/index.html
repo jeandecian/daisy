@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/src/styles/artifacts.css" />
     <link rel="stylesheet" href="/src/styles/sidebar.css" />
     <link rel="stylesheet" href="/src/styles/usage.css" />
+    <link rel="stylesheet" href="/src/styles/styles_split.css" />
   </head>
   <body>
     <main id="app" class="app-container" data-collapsed="false">
@@ -51,7 +52,7 @@
 
       <div class="pane-divider" aria-hidden="true"></div>
 
-      <section class="pane pane-artifacts" id="artifacts-pane" aria-label="Artifacts">
+      <section class="pane pane-artifacts" id="artifacts-pane" aria-label="Artifacts and prompts">
         <header class="artifact-header">
           <span class="artifact-title">Artifacts</span>
           <button
@@ -65,6 +66,10 @@
         <div class="artifact-content" id="artifact-content">
           <p class="artifact-empty">No artifacts yet. Diffs and file previews will appear here.</p>
         </div>
+        <nav class="prompt-sidebar" id="prompt-sidebar" aria-label="Prompt library">
+          <h3 class="prompt-library-heading">Prompts</h3>
+          <div class="prompt-library" id="prompt-library"></div>
+        </nav>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
